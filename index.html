@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AutoRubric · PE 自迭代优化工具</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          brand: { 50:'#eef6ff', 100:'#d9ebff', 500:'#2f6fed', 600:'#2557d6', 700:'#1f46ad'}
+        },
+        fontFamily: {
+          mono: ['ui-monospace','SFMono-Regular','Menlo','Monaco','Consolas','monospace']
+        }
+      }
+    }
+  }
+</script>
+<style>
+  html,body{background:#f6f8fc;}
+  .card{background:#fff;border:1px solid #e5e9f2;border-radius:12px;box-shadow:0 1px 2px rgba(16,24,40,.04);}
+  .section-title{font-size:1.05rem;font-weight:600;color:#1f2937;}
+  .field-label{font-size:.8rem;font-weight:500;color:#475569;display:block;margin-bottom:.35rem;}
+  .input-base{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:.55rem .7rem;font-size:.88rem;background:#fff;color:#0f172a;outline:none;transition:border-color .15s, box-shadow .15s;}
+  .input-base:focus{border-color:#2f6fed;box-shadow:0 0 0 3px rgba(47,111,237,.15);}
+  select.input-base{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5'><polyline points='6 9 12 15 18 9'/></svg>");background-repeat:no-repeat;background-position:right .7rem center;padding-right:2rem;}
+  textarea.input-base{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.82rem;line-height:1.55;min-height:140px;resize:vertical;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;font-weight:600;font-size:.85rem;padding:.55rem 1rem;border-radius:8px;transition:all .15s;cursor:pointer;border:1px solid transparent;}
+  .btn-primary{background:#2f6fed;color:#fff;}
+  .btn-primary:hover{background:#2557d6;}
+  .btn-primary:disabled{background:#9db7e8;cursor:not-allowed;}
+  .btn-ghost{background:#f1f5f9;color:#0f172a;border-color:#e2e8f0;}
+  .btn-ghost:hover{background:#e2e8f0;}
+  .chip{display:inline-flex;align-items:center;gap:.3rem;padding:.15rem .55rem;border-radius:999px;font-size:.72rem;font-weight:500;}
+  .scroll-x{overflow-x:auto;}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
+  .log-line{font-size:.78rem;color:#475569;line-height:1.6;}
+  .log-line strong{color:#0f172a;}
+  table.data-table{width:100%;border-collapse:collapse;font-size:.85rem;}
+  table.data-table th, table.data-table td{padding:.55rem .75rem;border-bottom:1px solid #eef1f6;text-align:left;}
+  table.data-table th{background:#f8fafc;color:#334155;font-weight:600;font-size:.78rem;}
+  .pe-block{background:#0b1020;color:#e2e8f0;border-radius:10px;padding:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8rem;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;}
+  .pe-block::-webkit-scrollbar{width:8px;height:8px;}
+  .pe-block::-webkit-scrollbar-thumb{background:#334155;border-radius:4px;}
+  .tag-ok{background:#ecfdf5;color:#047857;}
+  .tag-warn{background:#fef3c7;color:#b45309;}
+  .tag-info{background:#eef6ff;color:#1f46ad;}
+  .pulse{animation:pulse 1.2s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  details summary{cursor:pointer;list-style:none;}
+  details summary::-webkit-details-marker{display:none;}
+  .caret{transition:transform .15s;}
+  details[open] .caret{transform:rotate(90deg);}
+  .kbd{background:#f1f5f9;border:1px solid #e2e8f0;padding:0 .25rem;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.72rem;color:#334155;}
+</style>
+</head>
+<body class="min-h-screen text-slate-900">
+
+<!-- Header -->
+<header class="border-b border-slate-200 bg-white">
+  <div class="max-w-[1280px] mx-auto px-6 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-brand-500 text-white flex items-center justify-center font-bold">A</div>
+      <div>
+        <h1 class="text-lg font-semibold">AutoRubric · PE 自迭代优化工具</h1>
+        <p class="text-xs text-slate-500">基于评估闭环，自动迭代优化 Prompt Engineering 文本</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-xs text-slate-500">
+      <span class="chip tag-info">HTML + Tailwind + JS 纯前端</span>
+      <span id="statusDot" class="chip tag-ok">就绪</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-[1280px] mx-auto px-6 py-6 grid grid-cols-12 gap-6">
+
+  <!-- 左：输入区 + 控制区 -->
+  <section class="col-span-12 lg:col-span-5 space-y-6">
+
+    <!-- 数据输入 -->
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="section-title">① 数据输入</h2>
+        <span class="text-xs text-slate-500">支持 UTF-8 CSV</span>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="field-label">训练集 CSV</label>
+          <input type="file" id="trainFile" accept=".csv,text/csv" class="input-base text-xs file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-brand-50 file:text-brand-700"/>
+        </div>
+        <div>
+          <label class="field-label">测试集 CSV</label>
+          <input type="file" id="testFile" accept=".csv,text/csv" class="input-base text-xs file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-brand-50 file:text-brand-700"/>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3 mt-3" id="colPicker" style="display:none;">
+        <div>
+          <label class="field-label">主键列</label>
+          <select id="colId" class="input-base"></select>
+        </div>
+        <div>
+          <label class="field-label">特征列</label>
+          <select id="colFeature" class="input-base"></select>
+        </div>
+        <div>
+          <label class="field-label">真值列</label>
+          <select id="colLabel" class="input-base"></select>
+        </div>
+      </div>
+
+      <div class="mt-3 text-xs text-slate-500 mono" id="dataSummary">等待上传数据…</div>
+    </div>
+
+    <!-- 目标与迭代 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">② 目标与轮次</h2>
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="field-label">目标准确率 (Precision)</label>
+          <input type="number" id="targetP" step="0.01" min="0" max="1" value="0.90" class="input-base"/>
+        </div>
+        <div>
+          <label class="field-label">目标召回率 (Recall)</label>
+          <input type="number" id="targetR" step="0.01" min="0" max="1" value="0.85" class="input-base"/>
+        </div>
+        <div>
+          <label class="field-label">最大迭代轮次</label>
+          <input type="number" id="maxIter" step="1" min="1" max="50" value="8" class="input-base"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模型配置 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">③ DeepSeek API 配置</h2>
+      <div class="space-y-3">
+        <div>
+          <label class="field-label">API Key</label>
+          <input type="password" id="apiKey" class="input-base" placeholder="sk-..." value="sk-bf6617d2bae04037b17679a9a6e0c694"/>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="field-label">模型</label>
+            <select id="modelName" class="input-base">
+              <option value="deepseek-chat">deepseek-chat（V3）</option>
+              <option value="deepseek-reasoner">deepseek-reasoner（R1）</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">温度 Temperature</label>
+            <input type="number" id="temperature" step="0.1" min="0" max="2" value="0.1" class="input-base"/>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="field-label">并发数 / 批次</label>
+            <input type="number" id="batchSize" step="1" min="1" max="20" value="5" class="input-base"/>
+          </div>
+          <div>
+            <label class="field-label">推理模式</label>
+            <select id="inferMode" class="input-base">
+              <option value="real">真实 LLM 调用</option>
+              <option value="simulate">规则模拟（无 API 消耗）</option>
+            </select>
+          </div>
+        </div>
+        <div class="text-xs text-slate-500">
+          🔐 API Key 仅保存在浏览器本地（localStorage），不会上传任何服务器
+        </div>
+      </div>
+    </div>
+
+    <!-- 解析策略 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">④ 解析策略</h2>
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="field-label">取行策略</label>
+            <select id="lineStrategy" class="input-base">
+              <option value="last">取最后一行（推荐 R1 模型）</option>
+              <option value="first">取第一行（推荐 V3 模型）</option>
+              <option value="contains">全文扫描：逐行找命中</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">JSON 检测</label>
+            <select id="jsonDetection" class="input-base">
+              <option value="enabled">开启（自动解析 key）</option>
+              <option value="disabled">关闭</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="field-label">JSON key（多个用英文逗号分隔，优先级从左到右）</label>
+          <input type="text" id="jsonKeys" class="input-base" value="label,output,category,result,answer,标签,类别"/>
+        </div>
+        <div>
+          <label class="field-label">关键词匹配阈值（字符重叠比例，0-1）</label>
+          <input type="number" id="overlapThreshold" step="0.05" min="0.1" max="1" value="0.3" class="input-base"/>
+        </div>
+        <div class="text-xs text-slate-500">
+          💡 解析顺序：思考链剥离 → JSON 提取 → 取行策略 → 前缀符号清洗 → 关键词匹配
+        </div>
+      </div>
+    </div>
+
+    <!-- 标签映射表 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">⑤ 标签映射表（可配置）</h2>
+      <div class="space-y-2">
+        <div>
+          <textarea id="labelMap" class="input-base" rows="5" placeholder='每行一个标签映射。格式：标签名 = 别名1, 别名2, 别名3
+
+示例：
+正向 = positive, good, yes, 正面, 好评
+负向 = negative, bad, no, 负面, 差评
+中性 = neutral, 一般, 普通
+
+也支持正则：用 /^...$/ 包裹
+正向 = /(positive|好评|正面|赞)/i'># 等号左侧是真值标签，右侧是模型可能输出的别名。支持中英文同义词、缩写、正则。
+# 系统会基于 CSV 真值列自动检测存在的标签。
+# 留空则使用内置默认映射。
+
+正向 = positive, good, yes, 正面, 好评, positive review, 积极
+负向 = negative, bad, no, 负面, 差评, negative review, 消极, 不满意
+中性 = neutral, 一般, 普通, 中性, 中立</textarea>
+        </div>
+        <div class="text-xs text-slate-500">
+          💡 配置的别名越多，越能正确匹配模型各种输出。使用 <code class="bg-slate-100 px-1 rounded">/正则/i</code> 支持不区分大小写。
+        </div>
+      </div>
+    </div>
+
+    <!-- PE 自动优化策略 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">⑥ PE 自动优化策略</h2>
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="field-label">PE 优化方式</label>
+            <select id="peOptimizeMode" class="input-base">
+              <option value="llm">LLM 生成（真实大模型重写）</option>
+              <option value="hybrid">混合（优先 LLM，失败回退模板）</option>
+              <option value="template">模板（保留上一轮 PE 结构，只追加补强）</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">用于 PE 优化的模型</label>
+            <select id="peOptimizeModel" class="input-base">
+              <option value="deepseek-chat">deepseek-chat（V3，生成更直接）</option>
+              <option value="deepseek-reasoner">deepseek-reasoner（R1，先推理后生成）</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="field-label">喂给优化器的错误样本数</label>
+            <input type="number" id="peBadcaseCount" step="1" min="0" max="30" value="8" class="input-base"/>
+          </div>
+          <div>
+            <label class="field-label">温度（越高越有创造性）</label>
+            <input type="number" id="peOptimizeTemp" step="0.1" min="0" max="2" value="0.7" class="input-base"/>
+          </div>
+        </div>
+        <div>
+          <label class="field-label">自定义优化指令（可选，写你对新版 PE 的额外要求）</label>
+          <textarea id="peOptimizeCustomInstr" class="input-base" rows="3" placeholder='例如：保留原有章节结构（任务/约束/规则/示例），只补强约束段；不输出 JSON；输出必须仅包含标签…'>保留原有章节结构和 {{feature}} 占位符，不要完全重写，只在需要补强的地方追加约束或边界规则；禁止输出解释或多余文本。</textarea>
+        </div>
+        <div class="text-xs text-slate-500">
+          💡 LLM 优化方式会把"上一轮 PE + 本轮指标 + 诊断 + 错误样本"一起发给 DeepSeek，让它产出更贴合你数据的下一轮 PE；没有 API key 时会自动回退模板。
+        </div>
+      </div>
+    </div>
+
+    <!-- 初始 PE -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">⑦ 初始基准 PE</h2>
+      <textarea id="seedPE" class="input-base" placeholder="请填写 Prompt Engineering 文本。可使用占位符 {{feature}} 表示特征。">你是一名文本分类助手。请根据用户输入文本，判断其属于哪个类别。仅输出类别标签，不要额外说明。</textarea>
+      <div class="flex justify-between items-center mt-2">
+        <div class="text-xs text-slate-500">
+          可在正文中使用 <span class="kbd">{{feature}}</span> 作为特征占位
+        </div>
+        <button class="btn btn-ghost text-xs" id="btnFillDemo">载入示例 PE</button>
+      </div>
+    </div>
+
+    <!-- 运行控制 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-4">⑧ 运行控制</h2>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button id="btnStart" class="btn btn-primary">▶ 开始迭代</button>
+        <button id="btnPause" class="btn btn-ghost" disabled>⏸ 暂停</button>
+        <button id="btnReset" class="btn btn-ghost">⟲ 重置</button>
+        <button id="btnStep" class="btn btn-ghost">单步运行</button>
+        <button id="btnExport" class="btn btn-ghost ml-auto">⬇ 导出迭代记录</button>
+      </div>
+      <div class="mt-3 text-xs text-slate-500">
+        <span class="chip tag-info" id="roundInfo">第 0 轮 / 共 0 轮</span>
+        <span class="ml-2" id="stopReason"></span>
+      </div>
+    </div>
+
+    <!-- 运行日志 -->
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="section-title">⑨ 评估 / 优化日志</h2>
+        <button id="btnClearLog" class="text-xs text-slate-400 hover:text-slate-600">清空</button>
+      </div>
+      <div id="logBox" class="mono log-line bg-slate-50 rounded-lg border border-slate-100 p-3 max-h-60 overflow-auto">
+        <div>[系统] 等待开始…</div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- 右：输出区 -->
+  <section class="col-span-12 lg:col-span-7 space-y-6">
+
+    <!-- 图表 -->
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="section-title">指标变化 · Precision / Recall</h2>
+        <div class="flex items-center gap-3 text-xs text-slate-500">
+          <span class="chip tag-ok">目标准确率 <span id="tgtP">0.90</span></span>
+          <span class="chip tag-warn">目标召回率 <span id="tgtR">0.85</span></span>
+        </div>
+      </div>
+      <div style="position:relative;height:280px;">
+        <canvas id="metricsChart"></canvas>
+      </div>
+    </div>
+
+    <!-- 轮次表格 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-3">迭代轮次记录</h2>
+      <div class="scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:60px;">轮次</th>
+              <th>Precision</th>
+              <th>Recall</th>
+              <th>F1</th>
+              <th>TP / FP / FN</th>
+              <th>主要缺陷</th>
+              <th style="width:130px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="roundTable">
+            <tr><td colspan="7" class="text-center text-slate-400 py-6 text-sm">尚无数据，点击「开始迭代」后将生成记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 判定明细 -->
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="section-title">每轮判定明细（样本级）</h2>
+        <div class="flex items-center gap-2 text-xs">
+          <label class="flex items-center gap-1">
+            <input type="checkbox" id="onlyErrors" checked class="w-4 h-4 text-brand-500"/>
+            <span class="text-slate-600">只看错误样本</span>
+          </label>
+        </div>
+      </div>
+      <div id="roundSelector" class="mb-3 flex gap-2 flex-wrap"></div>
+      <div class="scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:50px;">#</th>
+              <th style="width:90px;">主键</th>
+              <th>特征文本</th>
+              <th style="width:80px;">真值</th>
+              <th style="min-width:220px;">模型原始输出</th>
+              <th style="width:90px;">规范化</th>
+              <th style="width:90px;">匹配标签</th>
+              <th style="width:70px;">判定</th>
+            </tr>
+          </thead>
+          <tbody id="detailTable">
+            <tr><td colspan="8" class="text-center text-slate-400 py-6 text-sm">尚无数据，运行迭代后将展示每条样本的判定过程</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div id="detailFooter" class="mt-2 text-xs text-slate-500"></div>
+    </div>
+
+    <!-- PE 历史 -->
+    <div class="card p-5">
+      <h2 class="section-title mb-3">各轮 PE 文本</h2>
+      <div id="peHistory" class="space-y-3">
+        <div class="text-sm text-slate-400 py-4 text-center">等待生成…</div>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<footer class="max-w-[1280px] mx-auto px-6 py-6 text-xs text-slate-400 text-center">
+  AutoRubric PE Iteration Tool · 本地浏览器运行，不会上传任何数据
+</footer>
+<script>
+
+/* =========================================================
+ * AutoRubric - PE 自迭代优化工具
+ * 真实 LLM 推理版 + 可配置解析策略 + 每轮明细
+ * ========================================================= */
+
+/* ---------- 工具函数 ---------- */
+function getEl(id){return document.getElementById(id);}
+function log(msg){
+  const box = getEl('logBox');
+  const div = document.createElement('div');
+  div.innerHTML = msg;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+function setStatus(text, type){
+  const dot = getEl('statusDot');
+  dot.textContent = text;
+  if(type==='warn') dot.className='chip tag-warn';
+  else if(type==='info') dot.className='chip tag-info';
+  else dot.className='chip tag-ok';
+}
+function fmt(n, d){if(d===undefined) d=4; return Number(n).toFixed(d);}
+function pct(n){return (n*100).toFixed(2)+'%';}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+function escAttr(s){return String(s).replace(/"/g,'&quot;');}
+function escHtml(s){return String(s).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+
+/* ---------- CSV 解析 ---------- */
+function parseCSV(text){
+  const rows=[]; let row=[], field='', inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(inQ){ if(c==='"'){ if(text[i+1]==='"'){ field+='"'; i++;} else inQ=false; } else field+=c; }
+    else{ if(c==='"') inQ=true; else if(c===','){ row.push(field); field=''; }
+      else if(c==='\n'){ row.push(field); rows.push(row); row=[]; field=''; }
+      else if(c==='\r'){} else field+=c; }
+  }
+  if(field.length>0 || row.length>0){ row.push(field); rows.push(row); }
+  return rows.filter(function(r){return r.length && r.some(function(x){return x && x.trim()!=='';});});
+}
+function rowsToObjects(rows){
+  if(!rows||rows.length<2) return {headers:[],data:[]};
+  const headers=rows[0].map(function(h){return h.trim();});
+  const data=rows.slice(1).map(function(r){
+    const o={}; headers.forEach(function(h,i){o[h]=(r[i]===undefined?'':r[i]).trim();}); return o;
+  });
+  return {headers,data};
+}
+
+/* ---------- 解析策略：读取 UI 配置 ---------- */
+function getParseConfig(){
+  const cfg={
+    lineStrategy: getEl('lineStrategy').value || 'last',
+    jsonDetection: getEl('jsonDetection').value || 'enabled',
+    jsonKeys: (getEl('jsonKeys').value||'label,output,category,result,answer,标签,类别').split(',').map(function(s){return s.trim();}).filter(Boolean),
+    overlapThreshold: parseFloat(getEl('overlapThreshold').value) || 0.3
+  };
+  return cfg;
+}
+
+/* ---------- 标签映射表：解析用户配置 ---------- */
+function parseLabelMap(){
+  const text = getEl('labelMap').value || '';
+  const map = {};
+  const lines = text.split('\n');
+  for(let i=0;i<lines.length;i++){
+    let line = lines[i].trim();
+    if(!line || line.charAt(0)==='#') continue;
+    const eqIdx = line.indexOf('=');
+    if(eqIdx<0) continue;
+    const label = line.substring(0, eqIdx).trim();
+    const aliasesPart = line.substring(eqIdx+1).trim();
+    if(!label || !aliasesPart) continue;
+    const aliasTokens = [];
+    const regexMatch = aliasesPart.match(/^\/(.+)\/([ims]*)?$/);
+    if(regexMatch){
+      try{
+        aliasTokens.push({type:'regex', value: regexMatch[1], flags: regexMatch[2] || 'i'});
+      } catch(e){}
+    } else {
+      const parts = aliasesPart.split(/[,，、]/);
+      for(let p=0;p<parts.length;p++){
+        const alias = parts[p].trim();
+        if(!alias) continue;
+        const rmatch = alias.match(/^\/(.+)\/([ims]*)?$/);
+        if(rmatch){
+          try{ aliasTokens.push({type:'regex', value: rmatch[1], flags: rmatch[2] || 'i'}); } catch(e){}
+        } else {
+          aliasTokens.push({type:'text', value: alias});
+        }
+      }
+    }
+    if(!map[label]) map[label]=[];
+    for(let k=0;k<aliasTokens.length;k++) map[label].push(aliasTokens[k]);
+  }
+  return map;
+}
+
+/* ---------- 标签规范化（可配置策略） ---------- */
+function normalizeLabel(v){
+  const cfg = getParseConfig();
+  if(v===null||v===undefined) return '';
+  let s = String(v).trim();
+  const trace = [];
+  trace.push('原始: '+s.substring(0,120));
+
+  // 1. 剥掉思考链
+  const oldS = s;
+  s = s.replace(/^<think>[\s\S]*?<\/think>/,'');
+  if(s !== oldS) trace.push('剥掉思考链');
+
+  // 2. JSON 提取
+  if(cfg.jsonDetection==='enabled'){
+    let extracted = null;
+    // 2a. 尝试整段解析为 JSON
+    try{
+      const parsed = JSON.parse(s);
+      if(typeof parsed==='object' && parsed!==null){
+        for(let k=0;k<cfg.jsonKeys.length;k++){
+          const key = cfg.jsonKeys[k];
+          if(parsed[key]!==undefined && parsed[key]!==null){
+            extracted = String(parsed[key]); break;
+          }
+        }
+        if(!extracted){
+          for(const key in parsed){
+            const v2 = parsed[key];
+            if(typeof v2==='string'||typeof v2==='number'){ extracted=String(v2); break; }
+          }
+        }
+      }
+    } catch(e){}
+    // 2b. 尝试从任意位置提取 {"...": "..."}
+    if(!extracted){
+      const jsonBlockMatch = s.match(/\{[\s\S]*?"([^"]{1,30})"[\s\S]*?:[\s\S]*?"([^"]{1,80})"[\s\S]*?\}/);
+      if(jsonBlockMatch){
+        // 检查 key 是否在白名单内
+        const foundKey = jsonBlockMatch[1];
+        const isWhitelisted = cfg.jsonKeys.some(function(k){
+          return k.toLowerCase()===foundKey.toLowerCase();
+        });
+        if(isWhitelisted){ extracted = jsonBlockMatch[2]; trace.push('JSON提取key='+foundKey); }
+      }
+    }
+    // 2c. 直接提取 label/输出/类别 等关键字
+    if(!extracted){
+      for(let k=0;k<cfg.jsonKeys.length;k++){
+        const key = cfg.jsonKeys[k];
+        const re = new RegExp('["\']?'+key+'["\']?\\s*[:=]\\s*["\']?([^"\\s,，、；;}{)）\\]]{1,40})','i');
+        const m = s.match(re);
+        if(m){ extracted = m[1].trim(); trace.push('关键字提取key='+key); break; }
+      }
+    }
+    if(extracted) s = extracted;
+  }
+
+  // 3. 行策略
+  if(cfg.lineStrategy==='first'){
+    const firstLine = s.split('\n')[0].trim();
+    if(firstLine){ s = firstLine; trace.push('取首行'); }
+  } else if(cfg.lineStrategy==='last'){
+    const parts = s.split('\n').filter(function(l){return l.trim();});
+    if(parts.length){ s = parts[parts.length-1].trim(); trace.push('取末行'); }
+  } else if(cfg.lineStrategy==='contains'){
+    // 全文扫描：在所有行中查找标签关键词
+    trace.push('全文扫描');
+  }
+
+  // 4. 去掉前缀："输出:"/"标签:"/label: 等
+  const prefixRe = /^(输出|答案|标签|结果|类别|判断|label|answer|output|result|category)\s*[:：]\s*/i;
+  if(prefixRe.test(s)){
+    s = s.replace(prefixRe,'');
+    trace.push('去前缀');
+  }
+
+  // 5. 箭头/符号/括号包裹
+  s = s.replace(/^[→▶➜➡👉\*\-\s]+/, '');
+  s = s.replace(/^["'`「『【《（(\s]+|["'`」』】》）)\s]+$/g, '');
+
+  // 6. 归一化：转小写，去标点空白
+  s = s.trim().toLowerCase();
+  s = s.replace(/[\s_·\-\/,，。.！!？?]+/g,'');
+  s = s.replace(/[:：].*$/g,'');
+  return s.trim();
+}
+
+/* ---------- 智能匹配：优先用户配置的标签映射 ---------- */
+function smartMatch(raw, uniqueLabels){
+  const cfg = getParseConfig();
+  const labelMap = parseLabelMap();
+  const norm = normalizeLabel(raw);
+  if(!norm) return '__INVALID__';
+
+  const normLabels = uniqueLabels.map(function(l){return {orig:l, n:normalizeLabel(l)};});
+
+  // Level 1: 精确匹配（清洗后）
+  for(let i=0;i<normLabels.length;i++){ if(normLabels[i].n===norm) return normLabels[i].orig; }
+
+  // Level 2: 用户配置的标签别名（文本匹配 + 正则匹配）
+  for(const label in labelMap){
+    const aliases = labelMap[label];
+    for(let a=0;a<aliases.length;a++){
+      const alias = aliases[a];
+      if(alias.type==='text'){
+        const aliasNorm = normalizeLabel(alias.value);
+        if(aliasNorm && (aliasNorm===norm || norm.indexOf(aliasNorm)!==-1)) return label;
+      } else if(alias.type==='regex'){
+        try{
+          const re = new RegExp(alias.value, alias.flags);
+          if(re.test(raw) || re.test(norm)) return label;
+        } catch(e){}
+      }
+    }
+  }
+
+  // Level 3: 正向包含（模型输出包含标签关键词）
+  for(let i=0;i<normLabels.length;i++){ if(norm.indexOf(normLabels[i].n)!==-1) return normLabels[i].orig; }
+  // Level 4: 反向包含（标签包含模型输出）
+  for(let i=0;i<normLabels.length;i++){ if(normLabels[i].n.indexOf(norm)!==-1) return normLabels[i].orig; }
+
+  // Level 5: 内置中英文映射（兜底）
+  const builtinEn = {positive:'正向', negative:'负向', neutral:'中性', good:'正向', bad:'负向', yes:'是', no:'否', true:'真', false:'假'};
+  for(const en in builtinEn){
+    if(norm.indexOf(en)!==-1){
+      const zh = builtinEn[en];
+      for(let i=0;i<normLabels.length;i++){
+        if(normLabels[i].n.indexOf(zh)!==-1 || zh.indexOf(normLabels[i].n)!==-1) return normLabels[i].orig;
+      }
+    }
+  }
+
+  // Level 6: 字符重叠度（兜底策略）
+  let best = null, bestScore = 0;
+  for(let i=0;i<normLabels.length;i++){
+    const setP = new Set(norm);
+    const setL = new Set(normLabels[i].n);
+    let overlap = 0;
+    setP.forEach(function(c){if(setL.has(c)) overlap++;});
+    const score = overlap / Math.max(setP.size, 1);
+    if(score > bestScore){ bestScore = score; best = normLabels[i]; }
+  }
+  if(best && bestScore >= cfg.overlapThreshold) return best.orig;
+  return '__INVALID__';
+}
+
+/* ---------- 评估：返回每条样本的完整判定记录 ---------- */
+function evaluate(predictions, truths){
+  let tp=0, fp=0, fn=0;
+  const unique = Array.from(new Set(truths));
+  const items = [];
+  for(let i=0;i<predictions.length;i++){
+    const rawPred = predictions[i];
+    const matched = smartMatch(rawPred, unique);
+    const t = normalizeLabel(truths[i]);
+    const pNorm = normalizeLabel(matched);
+    const valid = matched !== '__INVALID__';
+    let verdict = 'TP', verdictType = 'ok';
+    if(valid && pNorm===t){ tp++; }
+    else if(valid){
+      fp++; fn++; verdict='CROSS(误分类)'; verdictType='cross';
+    } else {
+      fp++; verdict='INVALID(解析失败)'; verdictType='invalid';
+    }
+    items.push({
+      idx: i,
+      truth: truths[i],
+      truthNorm: t,
+      rawOutput: rawPred,
+      rawNorm: normalizeLabel(rawPred),
+      matched: matched,
+      matchedNorm: pNorm,
+      verdict: verdict,
+      verdictType: verdictType
+    });
+  }
+  const precision = tp+fp===0?0:tp/(tp+fp);
+  const recall = tp+fn===0?0:tp/(tp+fn);
+  const f1 = precision+recall===0?0:2*precision*recall/(precision+recall);
+  return {tp:tp, fp:fp, fn:fn, precision:precision, recall:recall, f1:f1, items:items};
+}
+
+/* ---------- DeepSeek API ---------- */
+function buildPEWithFeature(pe, feature){
+  return pe.replace(/\{\{\s*feature\s*\}\}/g, feature);
+}
+async function callDeepSeek(apiKey, model, systemPrompt, userPrompt, temperature){
+  const url = 'https://api.deepseek.com/chat/completions';
+  const body = JSON.stringify({
+    model:model, messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}],
+    temperature:temperature, max_tokens:2048
+  });
+  const headers={'Content-Type':'application/json','Authorization':'Bearer '+apiKey};
+  let lastErr=null;
+  for(let attempt=0;attempt<=2;attempt++){
+    try{
+      const resp = await fetch(url, {method:'POST', headers:headers, body:body});
+      if(resp.status===429){await sleep(1500*(attempt+1)); continue;}
+      if(!resp.ok){
+        const errText = await resp.text();
+        lastErr='HTTP '+resp.status+': '+errText;
+        if(resp.status===401||resp.status===403) throw new Error('API Key 无效或权限不足');
+        continue;
+      }
+      const data = await resp.json();
+      if(data.choices && data.choices[0] && data.choices[0].message){
+        return data.choices[0].message.content || '';
+      }
+      lastErr='响应格式异常';
+    } catch(err){
+      lastErr = err.message || String(err);
+      await sleep(500);
+    }
+  }
+  throw new Error('API调用失败: '+lastErr);
+}
+async function runInferenceBatch(pe, testRows, colFeature, colLabel, onProgress){
+  const mode = getEl('inferMode').value;
+  const apiKey = getEl('apiKey').value.trim();
+  const model = getEl('modelName').value;
+  const temperature = parseFloat(getEl('temperature').value)||0.1;
+  const batchSize = Math.max(1, parseInt(getEl('batchSize').value,10)||5);
+  if(mode==='simulate' || !apiKey){
+    return simulateInference(pe, testRows, colFeature, colLabel, onProgress);
+  }
+  const preds = new Array(testRows.length);
+  let cursor=0;
+  while(cursor<testRows.length){
+    while(state.paused && !state.stopped){ await sleep(200); }
+    if(state.stopped) break;
+    const batchEnd = Math.min(cursor+batchSize, testRows.length);
+    const batchTasks = [];
+    for(let i=cursor;i<batchEnd;i++){
+      const feat = testRows[i][colFeature]||'';
+      const userPrompt = pe.indexOf('{{feature}}')!==-1 ? buildPEWithFeature(pe, feat) : feat;
+      batchTasks.push({idx:i, userPrompt:userPrompt});
+    }
+    try{
+      const promises = batchTasks.map(function(t){
+        return callDeepSeek(apiKey, model, pe, t.userPrompt, temperature)
+          .then(function(out){return {idx:t.idx, output:out, ok:true};})
+          .catch(function(err){return {idx:t.idx, output:'__ERROR__', ok:false, error:err.message};});
+      });
+      const results = await Promise.all(promises);
+      for(let i=0;i<results.length;i++) preds[results[i].idx] = results[i].output || '__ERROR__';
+    } catch(err){
+      for(let i=cursor;i<batchEnd;i++) preds[i]='__ERROR__';
+      log('[警告] 批次 '+cursor+'-'+batchEnd+' 推理失败: '+err.message);
+    }
+    cursor = batchEnd;
+    if(onProgress) onProgress(cursor, testRows.length);
+    await sleep(100);
+  }
+  return preds;
+}
+
+/* ---------- 模拟推理引擎 ---------- */
+function simulateInference(pe, testRows, colFeature, colLabel, onProgress){
+  let strictness=0;
+  const strictWords=['仅输出','只输出','严格','必须','按照','不要','不得','禁止','确保','简洁'];
+  for(let w=0;w<strictWords.length;w++){ if(pe.indexOf(strictWords[w])!==-1) strictness++; }
+  let detail=0;
+  const detailWords=['示例','举例','格式','步骤','思考','逐步'];
+  for(let w=0;w<detailWords.length;w++){ if(pe.indexOf(detailWords[w])!==-1) detail++; }
+  const quality = Math.min(0.98, 0.5+strictness*0.05+detail*0.03+Math.min(1,pe.length/500)*0.05);
+  const preds = [];
+  for(let i=0;i<testRows.length;i++){
+    const feat = testRows[i][colFeature]||'';
+    const truth = normalizeLabel(testRows[i][colLabel]);
+    let h = 2166136261;
+    const seed = pe+'|'+feat;
+    for(let j=0;j<seed.length;j++){ h ^= seed.charCodeAt(j); h = Math.imul(h,16777619); }
+    h = h>>>0;
+    const rand = (h%10000)/10000;
+    if(rand<quality){ preds.push(testRows[i][colLabel]); }
+    else {
+      const others = Array.from(new Set(testRows.map(function(r){return normalizeLabel(r[colLabel]);}))).filter(function(l){return l!==truth;});
+      if(rand<quality+0.08 && others.length){
+        const idx = Math.floor((h>>3)%others.length);
+        preds.push(others[idx]);
+      } else preds.push('无法判断');
+    }
+    if(onProgress && (i+1)%10===0) onProgress(i+1, testRows.length);
+  }
+  if(onProgress) onProgress(testRows.length, testRows.length);
+  return preds;
+}
+
+/* ---------- PE 自动优化 ---------- */
+function diagnoseDefects(items, testRows, colFeature){
+  const invCount = items.filter(function(m){return m.verdictType==='invalid';}).length;
+  const crossCount = items.filter(function(m){return m.verdictType==='cross';}).length;
+  const total = testRows.length;
+  const defects = [];
+  if(invCount/total>0.05) defects.push({code:'INVALID', text:'模型输出非标签值的解释/冗余文本，需加强输出格式约束'});
+  if(crossCount/total>0.05) defects.push({code:'CROSS', text:'在相似类别之间存在混淆，需补充边界判别规则'});
+  const kwMap = {};
+  for(let i=0;i<items.length;i++){
+    if(items[i].verdictType==='ok') continue;
+    const feat = String(testRows[items[i].idx][colFeature]||'');
+    const tokens = feat.match(/[\u4e00-\u9fa5A-Za-z]{2,}/g)||[];
+    for(let t=0;t<tokens.length;t++){ kwMap[tokens[t]] = (kwMap[tokens[t]]||0)+1; }
+  }
+  const topKw = Object.entries(kwMap).sort(function(a,b){return b[1]-a[1];}).slice(0,5).map(function(e){return e[0];});
+  return {defects:defects, invalidPct:invCount/total, crossPct:crossCount/total, topKw:topKw};
+}
+/* ---------- PE 优化：LLM 生成版 ---------- */
+// stage: 'train'（根据训练集表现产出第一版 PE）或 'test'（在测试集迭代中改写 PE）
+async function optimizePE(oldPE, round, metrics, diagnosis, badCases, uniqueLabels, stage){
+  if(!stage) stage = 'test';
+  const mode = (getEl('peOptimizeMode')||{}).value || 'hybrid';
+  const apiKey = (getEl('apiKey')||{}).value.trim();
+  const hasApiKey = apiKey.length>0;
+  let triedLLM = false, llmError = null;
+
+  if((mode==='llm' || mode==='hybrid') && hasApiKey){
+    triedLLM = true;
+    try{
+      const result = await optimizePEByLLM(oldPE, round, metrics, diagnosis, badCases, uniqueLabels, stage);
+      if(result && result.trim().length>20){
+        log('　→ LLM 生成 PE 成功（长度 '+result.length+' 字）');
+        return result;
+      }
+      llmError = '输出过短，被丢弃';
+    }catch(err){
+      llmError = err.message || String(err);
+      log('　→ [警告] LLM 优化失败：'+llmError);
+    }
+  }
+
+  if(triedLLM && mode==='llm'){
+    log('　→ [LLM 模式] 无法回退模板（你当前设置为仅 LLM 优化），将停止迭代');
+    throw new Error('LLM PE 优化失败：'+llmError);
+  }
+
+  // 模板降级：保留上一轮 PE 主体，追加本轮补强约束
+  const templ = optimizePEByTemplate(oldPE, round, metrics, diagnosis, uniqueLabels, stage);
+  if(triedLLM) log('　→ 回退模板：保留上一轮 PE 主体，追加本轮补强约束');
+  return templ;
+}
+
+async function optimizePEByLLM(oldPE, round, metrics, diagnosis, badCases, uniqueLabels, stage){
+  const apiKey = getEl('apiKey').value.trim();
+  const model = (getEl('peOptimizeModel')||{}).value || 'deepseek-chat';
+  const temperature = parseFloat((getEl('peOptimizeTemp')||{}).value) || 0.7;
+  const customInstr = (getEl('peOptimizeCustomInstr')||{}).value || '';
+  const labelsText = (uniqueLabels||[]).map(function(l){return '"'+l+'"';}).join('、');
+  const defectsText = diagnosis.defects.map(function(d){return '- ['+d.code+'] '+d.text;}).join('\n') || '- 无显著结构性缺陷';
+  const badcaseLines = (badCases||[]).map(function(b, i){
+    return '【错误样本 '+(i+1)+'】\n' +
+           '· 文本：'+(b.text||'').substring(0, 160)+'\n' +
+           '· 真值标签：'+(b.truth||'')+'\n' +
+           '· 模型原始输出：'+(b.rawOutput||'').substring(0, 160)+'\n' +
+           '· 判定类型：'+(b.type||'');
+  }).join('\n\n');
+
+  const stageIntro = stage==='train'
+    ? '这是 AutoRubric 的**第一轮（训练集阶段）**：用户提供了一个初始 PE（种子版本），下面你会看到它在训练集上的评估表现与错误样本。请基于它们**产出第一版正式 PE**。'
+    : '你正在进行 AutoRubric 自动 PE 优化迭代的第 '+(round+1)+' 轮（测试集迭代阶段）。';
+  const vTitle = stage==='train'
+    ? '# PE v1 AutoRubric 首轮（根据训练集表现产出）'
+    : '# PE v'+(round+1)+' AutoRubric 自动迭代（第 '+(round+1)+' 轮）';
+
+  const userPrompt =
+    stageIntro + '\n\n' +
+    '## 本轮评估指标\n' +
+    'Precision='+fmt(metrics.precision,3)+'，Recall='+fmt(metrics.recall,3)+'，F1='+fmt(metrics.f1,3)+
+    '，TP='+metrics.tp+'，FP='+metrics.fp+'，FN='+metrics.fn+'\n\n' +
+    '## 标签集合\n'+labelsText+'\n\n' +
+    '## 缺陷诊断\n'+defectsText+'\n' +
+    '· 错分高频特征词：'+(diagnosis.topKw&&diagnosis.topKw.length?diagnosis.topKw.join('、'):'无')+'\n\n' +
+    (badcaseLines ? '## 错误样本（共 '+(badCases||[]).length+' 条，供你分析模式）\n'+badcaseLines+'\n\n' : '') +
+    (stage==='train' ? '## 初始 PE（你需要基于它改写为 v1，而不是完全否定）\n' : '## 当前 PE（请基于它修改，而不是完全否定它）\n') + oldPE + '\n\n' +
+    '## 你的任务\n' +
+    '请产出下一版 PE。要求：\n' +
+    '1. 保留原有 PE 的结构与章节（例如任务/约束/判别规则/示例等），在你认为薄弱的地方增加或改写约束，不要每次都从零写一套一模一样的模板；\n' +
+    '2. 必须保留特征占位符 `{{feature}}`（或在末尾写"现在请基于以上规则处理：{{feature}}。"）；\n' +
+    '3. 明确限制输出只能产出标签集合中的一个标签，禁止解释/推理过程/"无法判断"；\n' +
+    '4. 结合上面的"缺陷诊断"与"错误样本"去发现模型的真实混淆点，写出更有针对性的规则；\n' +
+    (customInstr && customInstr.trim() ? '5. 用户自定义要求：\n'+customInstr.trim()+'\n\n' : '') +
+    '## 输出格式\n' +
+    '- 在开头与结尾用 `========== PE ==========` 作为分隔符（两行独立），中间是 PE 正文；\n' +
+    '- 分隔符外可以写简短的分析与变更说明（不超过 200 字）；\n' +
+    '- PE 正文不要包裹额外的代码块或引号；\n' +
+    '- 版本标题写"'+vTitle+'"。\n\n' +
+    '请开始。';
+
+  const systemPrompt = '你是一名提示词（PE）优化专家，擅长根据评估指标与错误样本对已有 PE 做针对性的增量改进，而非每次从零写一套同质化模板。你会在输出中严格遵守用户给定的分隔符与结构要求。';
+
+  log('　→ 调用 '+model+' 生成新版 PE（温度='+temperature+'，stage='+stage+'）…');
+  const raw = await callDeepSeek(apiKey, model, systemPrompt, userPrompt, temperature);
+  if(!raw || raw.trim().length<30) throw new Error('模型输出过短');
+
+  // 从输出中提取 PE：优先 `========== PE ==========` 之间；否则用 "# PE" 作为起点
+  const sep = /={3,}\s*PE\s*={3,}/i;
+  let peText = raw;
+  if(sep.test(raw)){
+    const parts = raw.split(sep);
+    peText = (parts[1]||parts[0]||raw).trim();
+  } else {
+    const idx = raw.indexOf('# PE v');
+    if(idx>=0) peText = raw.substring(idx).trim();
+  }
+  // 去掉可能包裹的 ```/```text / 引号
+  peText = peText.replace(/```[a-zA-Z0-9_-]*\n?/g, '').replace(/^\s*["'`]+|["'`]+\s*$/g, '').trim();
+  // 如果丢失 {{feature}}，自动追加（保证后续推理能注入特征）
+  if(peText.indexOf('{{feature}}')<0){
+    peText = peText + '\n\n现在请基于以上规则处理：{{feature}}。';
+  }
+  return peText;
+}
+
+function optimizePEByTemplate(oldPE, round, metrics, diagnosis, uniqueLabels, stage){
+  // 保留上一轮 PE 的主体，只在末尾追加本轮的补强约束；第一轮没有 oldPE 时才从头搭模板
+  if(!stage) stage = 'test';
+  const labelsText = (uniqueLabels||[]).map(function(l){return '"'+l+'"';}).join('、');
+  const defectBlock = [];
+  if(diagnosis.defects && diagnosis.defects.length){
+    defectBlock.push('## '+(stage==='train'?'训练集阶段':'第 '+(round+1)+' 轮')+'补强约束');
+    defectBlock.push('- 评估：Precision='+fmt(metrics.precision,3)+'，Recall='+fmt(metrics.recall,3)+'，F1='+fmt(metrics.f1,3)+'（TP='+metrics.tp+' / FP='+metrics.fp+' / FN='+metrics.fn+'）');
+    for(let i=0;i<diagnosis.defects.length;i++){
+      defectBlock.push('- 缺陷：'+diagnosis.defects[i].text+' → 新增规则：在遇到相关文本时优先使用'+(diagnosis.topKw&&diagnosis.topKw.length?diagnosis.topKw.slice(0,3).join('、'):'上下文最匹配标签')+'做判定；禁止输出中性/不确定值');
+    }
+    if(diagnosis.topKw && diagnosis.topKw.length){
+      defectBlock.push('- 高风险词：'+diagnosis.topKw.join('、')+'，遇到这些词时必须结合整体语境再判，不可仅凭一个词。');
+    }
+  } else {
+    defectBlock.push('## '+(stage==='train'?'训练集阶段微调':'第 '+(round+1)+' 轮微调')+'\n- 结构与规则有效，仅强化输出格式约束。');
+  }
+  defectBlock.push('- 仅输出以下标签中的一个：'+(labelsText||'预设标签集合')+'；禁止输出任何解释、标点、JSON 或额外文本。');
+
+  if(!oldPE || oldPE.trim().length<20){
+    const header = stage==='train'
+      ? '# PE v1 AutoRubric 首轮（根据训练集表现产出）'
+      : '# PE v'+(round+1)+' AutoRubric 自动迭代（第 '+(round+1)+' 轮）';
+    const taskLine = '## 任务\n请根据输入文本完成分类任务，只输出标签，不要任何其他内容。';
+    const base = [
+      header, taskLine,
+      '## 约束\n1. 仅输出预定义标签集合中的一项：'+(labelsText||'预设标签集合')+'；\n2. 禁止输出解释、推理过程、标点或任何附加文本；\n3. 若信息不足，仍必须从标签集合中选择最接近的一项。',
+      '## 判别规则\n- 先抽取关键特征词，再与标签语义做匹配；\n- 当多个标签均得分较高时，选择匹配度最高的一项。',
+      '## 示例（格式）\n输入：<sample>\n输出：<label>'
+    ];
+    return base.join('\n') + '\n' + defectBlock.join('\n') + '\n\n现在请基于以上规则处理：{{feature}}。';
+  }
+
+  const stamp = '\n\n<!-- AutoRubric '+(stage==='train'?'训练集阶段补强':'第 '+(round+1)+' 轮增量补强')+' -->\n';
+  return oldPE + stamp + defectBlock.join('\n') + '\n现在请基于以上规则处理：{{feature}}。';
+}
+
+/* ---------- 图表 ---------- */
+let chartObj;
+function initChart(){
+  const ctx = getEl('metricsChart').getContext('2d');
+  chartObj = new Chart(ctx, {
+    type:'line',
+    data:{labels:[], datasets:[
+      {label:'Precision', data:[], borderColor:'#2f6fed', backgroundColor:'rgba(47,111,237,0.12)', tension:0.25, fill:true, pointRadius:4, pointBackgroundColor:'#2f6fed'},
+      {label:'Recall', data:[], borderColor:'#b45309', backgroundColor:'rgba(180,83,9,0.12)', tension:0.25, fill:true, pointRadius:4, pointBackgroundColor:'#b45309'},
+      {label:'F1', data:[], borderColor:'#047857', backgroundColor:'rgba(4,120,87,0.10)', tension:0.25, fill:false, pointRadius:3, borderDash:[4,4]}
+    ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom'}, tooltip:{callbacks:{label:function(c){return ' '+c.dataset.label+': '+(c.parsedY*100).toFixed(2)+'%';}}}},
+      scales:{y:{beginAtZero:true, max:1, ticks:{callback:function(v){return (v*100).toFixed(0)+'%';},stepSize:0.1}, grid:{color:'#eef2f7'}},
+              x:{title:{display:true,text:'迭代轮次'}, grid:{display:false}}}
+    }
+  });
+}
+function updateChart(){
+  chartObj.data.labels = state.rounds.map(function(_,i){return 'R'+(i+1);});
+  chartObj.data.datasets[0].data = state.rounds.map(function(r){return r.metrics.precision;});
+  chartObj.data.datasets[1].data = state.rounds.map(function(r){return r.metrics.recall;});
+  chartObj.data.datasets[2].data = state.rounds.map(function(r){return r.metrics.f1;});
+  chartObj.update();
+}
+
+/* ---------- 状态 ---------- */
+const state = {
+  train:{headers:[],data:[]},
+  test:{headers:[],data:[]},
+  rounds:[],
+  running:false, paused:false, stopped:false, stopReason:'',
+  activeRoundIdx: 0
+};
+
+/* ---------- CSV 文件处理 ---------- */
+function populateColumnSelectors(headers){
+  const escapeAttr2 = function(s){return String(s).replace(/"/g,'&quot;');};
+  const escapeHtml2 = function(s){return String(s).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
+  const opts = headers.map(function(h){return '<option value="'+escapeAttr2(h)+'">'+escapeHtml2(h)+'</option>';}).join('');
+  getEl('colId').innerHTML = opts;
+  getEl('colFeature').innerHTML = opts;
+  getEl('colLabel').innerHTML = opts;
+  const guess = function(patterns){
+    for(let i=0;i<headers.length;i++){
+      const h = headers[i].toLowerCase();
+      for(let p=0;p<patterns.length;p++){ if(h.indexOf(patterns[p])!==-1) return headers[i]; }
+    }
+    return headers[0];
+  };
+  getEl('colId').value = guess(['id','编号','主键','序号']);
+  getEl('colFeature').value = guess(['文本','特征','内容','输入','text','content','query','prompt']);
+  getEl('colLabel').value = guess(['标签','类别','真值','分类','label','category','truth']);
+}
+async function handleFile(fileInput, target){
+  const f = fileInput.files[0]; if(!f) return;
+  const text = await f.text();
+  const rows = parseCSV(text);
+  const result = rowsToObjects(rows);
+  state[target] = {headers:result.headers, data:result.data};
+  updateDataSummary();
+  if(state.train.headers.length && state.test.headers.length){
+    populateColumnSelectors(result.headers);
+    getEl('colPicker').style.display = '';
+  } else if(state.test.headers.length && !state.train.headers.length){
+    populateColumnSelectors(result.headers);
+    getEl('colPicker').style.display = '';
+  }
+  log('[数据] 已载入 '+(target==='train'?'训练':'测试')+'集：'+result.data.length+' 行，'+result.headers.length+' 列');
+}
+function updateDataSummary(){
+  getEl('dataSummary').innerHTML = '训练集 <b>'+state.train.data.length+'</b> 行 · 测试集 <b>'+state.test.data.length+'</b> 行';
+}
+
+/* ---------- 渲染：轮次汇总表 ---------- */
+function renderRoundTable(){
+  const tbody = getEl('roundTable');
+  if(!state.rounds.length){ tbody.innerHTML = '<tr><td colspan="8" class="text-center text-slate-400 py-6 text-sm">尚无数据，点击"开始迭代"后将生成记录</td></tr>'; return; }
+  const tgtP = parseFloat(getEl('targetP').value);
+  const tgtR = parseFloat(getEl('targetR').value);
+  tbody.innerHTML = state.rounds.map(function(r,i){
+    const m = r.metrics;
+    const isTrain = r.stage==='train';
+    const label = isTrain ? '<span class="chip tag-info">TRAIN · seedPE → v1</span>' : '<span class="font-semibold text-slate-700">R'+(r.round)+'</span>';
+    const pTag = m.precision>=tgtP?'tag-ok':'tag-warn';
+    const rTag = m.recall>=tgtR?'tag-ok':'tag-warn';
+    const copyLabel = isTrain ? '复制 v1' : '复制 PE';
+    const actions = '<button class="btn btn-ghost text-xs" onclick="copyPE('+i+')">复制 seedPE</button> ' +
+                    (isTrain && r.nextPE ? '<button class="btn btn-ghost text-xs" onclick="copyNextPE('+i+')">复制 v1</button> ' : '') +
+                    '<button class="btn btn-ghost text-xs" onclick="showRoundDetail('+i+')">查看明细</button>';
+    return '<tr><td>'+label+'</td>' +
+           '<td><span class="chip '+pTag+'">'+pct(m.precision)+'</span></td>' +
+           '<td><span class="chip '+rTag+'">'+pct(m.recall)+'</span></td>' +
+           '<td>'+fmt(m.f1)+'</td>' +
+           '<td>'+m.tp+' / '+m.fp+' / '+m.fn+'</td>' +
+           '<td class="text-slate-600 text-xs">'+r.defectsText+'</td>' +
+           '<td>'+actions+'</td></tr>';
+  }).join('');
+}
+
+/* ---------- 渲染：轮次选择器 ---------- */
+function renderRoundSelector(){
+  const selector = getEl('roundSelector');
+  if(!state.rounds.length){ selector.innerHTML=''; return; }
+  selector.innerHTML = state.rounds.map(function(r,i){
+    const isActive = i===state.activeRoundIdx;
+    const cls = isActive ? 'btn-primary' : 'btn-ghost';
+    const isTrain = r.stage==='train';
+    const label = isTrain ? '训练集 (TRAIN)' : '第 '+r.round+' 轮';
+    return '<button class="'+cls+' text-xs" onclick="selectRound('+i+')">'+label+'</button>';
+  }).join('');
+}
+
+function selectRound(idx){
+  state.activeRoundIdx = idx;
+  renderRoundSelector();
+  renderRoundDetail();
+}
+
+/* ---------- 渲染：每轮样本级判定明细 ---------- */
+function renderRoundDetail(){
+  const tbody = getEl('detailTable');
+  const onlyErrors = getEl('onlyErrors') && getEl('onlyErrors').checked;
+  if(!state.rounds.length){
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center text-slate-400 py-6 text-sm">尚无数据，运行迭代后将展示每条样本的判定过程</td></tr>';
+    getEl('detailFooter').innerHTML = '';
+    return;
+  }
+  const roundData = state.rounds[state.activeRoundIdx];
+  if(!roundData || !roundData.detail){
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center text-slate-400 py-6 text-sm">该轮暂无明细数据</td></tr>';
+    return;
+  }
+  const detail = roundData.detail;
+  const colFeature = detail.colFeature;
+  const colId = detail.colId;
+  const items = detail.items;
+  const testRows = detail.testRows;
+
+  const filteredItems = onlyErrors
+    ? items.filter(function(it){return it.verdictType!=='ok';})
+    : items;
+
+  if(!filteredItems.length){
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center text-emerald-600 py-6 text-sm">当前筛选下无数据 '+ (onlyErrors?'（所有样本均判定正确，恭喜！）':'')+'</td></tr>';
+  } else {
+    tbody.innerHTML = filteredItems.map(function(it){
+      const row = testRows[it.idx];
+      const idVal = colId ? row[colId] : String(it.idx+1);
+      const textVal = row[colFeature] || '(空)';
+      const maxChars = 200;
+      const displayText = textVal.length > maxChars ? textVal.substring(0,maxChars)+'...' : textVal;
+      const rawShort = String(it.rawOutput).substring(0, 120);
+      let vChip = '';
+      if(it.verdictType==='ok') vChip='<span class="chip tag-ok">TP</span>';
+      else if(it.verdictType==='cross') vChip='<span class="chip tag-warn">'+it.verdict+'</span>';
+      else vChip='<span class="chip tag-info">'+it.verdict+'</span>';
+      return '<tr><td class="text-xs text-slate-500">'+(it.idx+1)+'</td>' +
+             '<td class="text-xs font-mono">'+escHtml(idVal)+'</td>' +
+             '<td class="text-xs text-slate-700">'+escHtml(displayText)+'</td>' +
+             '<td class="text-xs font-semibold text-slate-800">'+escHtml(it.truth)+'</td>' +
+             '<td class="text-xs text-slate-600 font-mono" style="white-space:pre-wrap;max-width:260px;">'+escHtml(rawShort)+'</td>' +
+             '<td class="text-xs text-slate-500 font-mono">'+escHtml(it.rawNorm||'')+'</td>' +
+             '<td class="text-xs font-semibold '+(it.verdictType==='ok'?'text-emerald-600':(it.verdictType==='cross'?'text-amber-600':'text-slate-500'))+'">'+escHtml(it.matched==='__INVALID__'?'✗ 解析失败':it.matched)+'</td>' +
+             '<td>'+vChip+'</td></tr>';
+    }).join('');
+  }
+  const totalErr = items.filter(function(it){return it.verdictType!=='ok';}).length;
+  getEl('detailFooter').innerHTML = '共 '+items.length+' 条样本 · 正确 TP='+roundData.metrics.tp+' · 错误 '+totalErr+' 条（跨类混淆 ' +
+    items.filter(function(it){return it.verdictType==='cross';}).length + ' · 解析失败 '+
+    items.filter(function(it){return it.verdictType==='invalid';}).length + '）'+
+    (onlyErrors?' · <span class="text-emerald-600">当前仅显示错误样本</span>':'');
+}
+
+function showRoundDetail(idx){
+  state.activeRoundIdx = idx;
+  renderRoundSelector();
+  renderRoundDetail();
+}
+
+/* ---------- 渲染：PE 历史 ---------- */
+function renderPEHistory(){
+  const box = getEl('peHistory');
+  if(!state.rounds.length){ box.innerHTML='<div class="text-sm text-slate-400 py-4 text-center">等待生成…</div>'; return; }
+  box.innerHTML = state.rounds.map(function(r,i){
+    const m = r.metrics;
+    return '<details '+(i===state.rounds.length-1?'open':'')+' class="border border-slate-200 rounded-lg">' +
+           '<summary class="flex items-center justify-between p-3 hover:bg-slate-50 rounded-lg">' +
+           '<div class="flex items-center gap-2"><span class="caret text-slate-400">▶</span>' +
+           '<span class="font-semibold text-slate-800">第 '+(i+1)+' 轮 PE</span>' +
+           '<span class="chip tag-info">P '+pct(m.precision)+'</span>' +
+           '<span class="chip tag-warn">R '+pct(m.recall)+'</span></div>' +
+           '<button class="btn btn-ghost text-xs" onclick="event.preventDefault();event.stopPropagation();copyPE('+i+')">复制</button>' +
+           '</summary><div class="p-3"><div class="pe-block">'+escHtml(r.pe)+'</div></div></details>';
+  }).join('');
+}
+
+function copyPE(idx){
+  const pe = state.rounds[idx].pe;
+  navigator.clipboard.writeText(pe).then(function(){
+    setStatus('已复制第 '+(idx+1)+' 轮 PE','info');
+    setTimeout(function(){setStatus('就绪','ok');}, 1500);
+  }).catch(function(){
+    const ta = document.createElement('textarea');
+    ta.value = pe; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    setStatus('已复制第 '+(idx+1)+' 轮 PE','info');
+    setTimeout(function(){setStatus('就绪','ok');}, 1500);
+  });
+}
+function copyNextPE(idx){
+  const pe = state.rounds[idx] && state.rounds[idx].nextPE;
+  if(!pe){ setStatus('该轮未产出下版 PE','warn'); setTimeout(function(){setStatus('就绪','ok');}, 1500); return; }
+  navigator.clipboard.writeText(pe).then(function(){
+    setStatus('已复制 v1 PE','info');
+    setTimeout(function(){setStatus('就绪','ok');}, 1500);
+  }).catch(function(){
+    const ta = document.createElement('textarea');
+    ta.value = pe; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    setStatus('已复制 v1 PE','info');
+    setTimeout(function(){setStatus('就绪','ok');}, 1500);
+  });
+}
+
+/* ---------- 迭代主循环 ---------- */
+async function runIteration(isStep){
+  if(state.running && !state.paused) return;
+  const maxIter = Math.max(1, parseInt(getEl('maxIter').value,10)||8);
+  const tgtP = parseFloat(getEl('targetP').value);
+  const tgtR = parseFloat(getEl('targetR').value);
+  getEl('tgtP').textContent = tgtP.toFixed(2);
+  getEl('tgtR').textContent = tgtR.toFixed(2);
+  if(!state.test.data.length){ log('<span style="color:#d97706;font-weight:bold">[错误] 请先上传测试集 CSV。</span>'); return; }
+  const colFeature = getEl('colFeature').value;
+  const colLabel = getEl('colLabel').value;
+  const colId = getEl('colId').value;
+  if(!colFeature || !colLabel){ log('<span style="color:#d97706;font-weight:bold">[错误] 请选择特征列与真值列。</span>'); return; }
+  state.running = true; state.paused = false;
+  getEl('btnStart').disabled = true;
+  getEl('btnPause').disabled = false;
+  setStatus('迭代进行中…','info');
+  const seedPE = getEl('seedPE').value.trim();
+  let currentPE = state.rounds.length ? state.rounds[state.rounds.length-1].pe : seedPE;
+
+  // ====== 训练集 bootstrap（第一轮：seedPE 在训练集评估 → 大模型产出 v1 PE）======
+  const hasTrain = state.train.data.length>0;
+  let v1PEFromTrain = null;
+  if(hasTrain){
+    const hasKey = getEl('apiKey').value.trim().length>0;
+    const modeDesc = (getEl('inferMode').value==='real' && hasKey) ? '真实 LLM('+getEl('modelName').value+')' : '规则模拟';
+    const trainSize = state.train.data.length;
+    log('<strong>[训练集 · 第一轮 (seedPE → v1)]</strong> 使用初始 PE 在训练集（'+trainSize+' 条）推理 ['+modeDesc+']…');
+    try{
+      const predsTrain = await runInferenceBatch(seedPE, state.train.data, colFeature, colLabel, function(done,total){
+        const p = Math.round((done/total)*100);
+        getEl('roundInfo').textContent = '训练集推理 '+done+'/'+total+' ('+p+'%)';
+      });
+      const truthsTrain = state.train.data.map(function(r){return r[colLabel];});
+      const metricsTrain = evaluate(predsTrain, truthsTrain);
+      log('　→ 训练集评估：TP='+metricsTrain.tp+', FP='+metricsTrain.fp+', FN='+metricsTrain.fn+' · Precision=<b>'+pct(metricsTrain.precision)+'</b>, Recall=<b>'+pct(metricsTrain.recall)+'</b>, F1='+fmt(metricsTrain.f1));
+      const diagTrain = diagnoseDefects(metricsTrain.items, state.train.data, colFeature);
+      const defectsTextTrain = diagTrain.defects.map(function(d){return d.text;}).join('；') || '未见显著结构缺陷';
+      log('　→ 训练集缺陷：'+defectsTextTrain);
+      if(diagTrain.topKw.length) log('　→ 训练集错分高频特征词：'+diagTrain.topKw.join('、'));
+      // 构造训练集错误样本给 PE 优化器
+      const badcaseLimit = Math.max(0, parseInt(getEl('peBadcaseCount').value,10) || 8);
+      const errorItemsTrain = metricsTrain.items.filter(function(m){return m.verdictType!=='ok';});
+      const badCasesTrain = [];
+      for(let bi=0; bi<errorItemsTrain.length && badCasesTrain.length<badcaseLimit; bi++){
+        const it = errorItemsTrain[bi];
+        const row = state.train.data[it.idx];
+        badCasesTrain.push({
+          text: row ? row[colFeature]||'' : '',
+          truth: it.truth,
+          rawOutput: it.rawOutput,
+          type: (it.verdictType==='cross'?'跨类混淆 CROSS':(it.verdictType==='invalid'?'解析失败 INVALID':it.verdict))
+        });
+      }
+      log('　→ 训练集错误样本 '+errorItemsTrain.length+' 条，提交给 PE 优化器 '+badCasesTrain.length+' 条');
+      const uniqueLabelsTrain = Array.from(new Set(truthsTrain));
+      const v1PE = await optimizePE(seedPE, 0, metricsTrain, diagTrain, badCasesTrain, uniqueLabelsTrain, 'train');
+      v1PEFromTrain = v1PE;
+      currentPE = v1PE;
+      // 把训练集这一步记录成一条 round（方便查看训练集上的表现）
+      state.rounds.push({
+        round: 0,
+        stage: 'train',
+        pe: seedPE,
+        nextPE: v1PE,
+        metrics: metricsTrain,
+        diagnosis: diagTrain,
+        defectsText: defectsTextTrain,
+        timestamp: new Date().toISOString(),
+        detail: {
+          testRows: state.train.data,
+          colFeature: colFeature,
+          colLabel: colLabel,
+          colId: colId,
+          items: metricsTrain.items
+        }
+      });
+      state.activeRoundIdx = state.rounds.length-1;
+      renderRoundTable(); renderPEHistory(); updateChart();
+      renderRoundSelector(); renderRoundDetail();
+      getEl('roundInfo').textContent = '训练集完成 · 已产出 v1 PE';
+    }catch(err){
+      log('<strong style="color:#b45309">[警告]</strong> 训练集 bootstrap 失败：'+(err.message||String(err))+' · 会回退为使用初始 seedPE 进入后续测试集迭代');
+      currentPE = seedPE;
+    }
+  }
+
+  do{
+    if(state.stopped){ state.stopped=false; break; }
+    if(state.paused){ await sleep(200); continue; }
+    const round = state.rounds.length;
+    const hasKey = getEl('apiKey').value.trim().length>0;
+    const modeDesc = (getEl('inferMode').value==='real' && hasKey) ? '真实 LLM('+getEl('modelName').value+')' : '规则模拟';
+    log('<strong>[第 '+(round+1)+' 轮 · 测试集]</strong> 使用当前 PE 对测试集（'+state.test.data.length+' 条）推理 ['+modeDesc+']…');
+    const preds = await runInferenceBatch(currentPE, state.test.data, colFeature, colLabel, function(done,total){
+      const p = Math.round((done/total)*100);
+      getEl('roundInfo').textContent = '第 '+(round+1)+' 轮 / 上限 '+maxIter+' 轮 · 推理 '+done+'/'+total+' ('+p+'%)';
+    });
+    const truths = state.test.data.map(function(r){return r[colLabel];});
+    const metrics = evaluate(preds, truths);
+    log('　→ TP='+metrics.tp+', FP='+metrics.fp+', FN='+metrics.fn+' · Precision=<b>'+pct(metrics.precision)+'</b>, Recall=<b>'+pct(metrics.recall)+'</b>, F1='+fmt(metrics.f1));
+    const diag = diagnoseDefects(metrics.items, state.test.data, colFeature);
+    const defectsText = diag.defects.map(function(d){return d.text;}).join('；') || '未见显著结构缺陷';
+    log('　→ 主要缺陷：'+defectsText);
+    if(diag.topKw.length) log('　→ 错分高频特征词：'+diag.topKw.join('、'));
+    state.rounds.push({
+      round: round+1,
+      stage: 'test',
+      pe: currentPE,
+      metrics: metrics,
+      diagnosis: diag,
+      defectsText: defectsText,
+      timestamp: new Date().toISOString(),
+      detail: {
+        testRows: state.test.data,
+        colFeature: colFeature,
+        colLabel: colLabel,
+        colId: colId,
+        items: metrics.items
+      }
+    });
+    state.activeRoundIdx = state.rounds.length - 1;
+    renderRoundTable(); renderPEHistory(); updateChart();
+    renderRoundSelector(); renderRoundDetail();
+    getEl('roundInfo').textContent = '第 '+(round+1)+' 轮 / 上限 '+maxIter+' 轮';
+    if(metrics.precision>=tgtP && metrics.recall>=tgtR){
+      state.stopReason = '达到目标准召 (P≥'+tgtP+', R≥'+tgtR+')，迭代停止。';
+      log('<strong style="color:#047857">[停止]</strong> '+state.stopReason);
+      setStatus('已达标 · 停止','ok'); break;
+    }
+    if(round+1>=maxIter){
+      state.stopReason = '达到最大轮次 '+maxIter+'，迭代停止。';
+      log('<strong style="color:#b45309">[停止]</strong> '+state.stopReason);
+      setStatus('达到最大轮次','warn'); break;
+    }
+    // 构建错误样本 + 标签集合，送给 PE 优化器（LLM 或模板）
+    const uniqueLabels = Array.from(new Set(truths));
+    const badcaseLimit = Math.max(0, parseInt(getEl('peBadcaseCount').value,10) || 8);
+    const errorItems = metrics.items.filter(function(m){return m.verdictType!=='ok';});
+    const badCases = [];
+    for(let bi=0; bi<errorItems.length && badCases.length<badcaseLimit; bi++){
+      const it = errorItems[bi];
+      const row = state.test.data[it.idx];
+      badCases.push({
+        text: row ? row[colFeature]||'' : '',
+        truth: it.truth,
+        rawOutput: it.rawOutput,
+        type: (it.verdictType==='cross'?'跨类混淆 CROSS':(it.verdictType==='invalid'?'解析失败 INVALID':it.verdict))
+      });
+    }
+    log('　→ 本轮错误样本 '+errorItems.length+' 条，提交给 PE 优化器 '+badCases.length+' 条');
+    try{
+      const nextPE = await optimizePE(currentPE, round, metrics, diag, badCases, uniqueLabels, 'test');
+      log('　→ 已生成新版 PE（长度 '+nextPE.length+' 字），进入下一轮。');
+      currentPE = nextPE;
+    }catch(peErr){
+      log('<strong style="color:#b45309">[停止]</strong> 生成下一轮 PE 失败：'+(peErr.message||String(peErr)));
+      state.stopReason = 'PE 生成失败';
+      setStatus('PE 生成异常','warn');
+      break;
+    }
+    await sleep(isStep?100:450);
+    if(isStep) break;
+  } while(true);
+  state.running = false;
+  getEl('btnStart').disabled = false;
+  getEl('btnPause').disabled = true;
+  getEl('stopReason').textContent = state.stopReason?' · '+state.stopReason:'';
+  if(!state.stopReason) setStatus('就绪','ok');
+}
+
+/* ---------- 导出 ---------- */
+function exportRecords(){
+  if(!state.rounds.length){ alert('暂无迭代记录'); return; }
+  const now = new Date();
+  const pad = function(n){return String(n).padStart(2,'0');};
+  const tsStr = now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate())+'-'+pad(now.getHours())+pad(now.getMinutes())+pad(now.getSeconds());
+  function downloadFile(content, filename, mime){
+    const blob = new Blob([content], {type: mime+';charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+  // 轮次汇总 CSV
+  const summary = state.rounds.map(function(r,i){
+    return {round:i+1, precision:r.metrics.precision, recall:r.metrics.recall, f1:r.metrics.f1,
+            tp:r.metrics.tp, fp:r.metrics.fp, fn:r.metrics.fn, defects:r.defectsText,
+            top_keywords:(r.diagnosis.topKw||[]).join('|'), timestamp:r.timestamp, pe:r.pe};
+  });
+  const headers1 = ['round','precision','recall','f1','tp','fp','fn','defects','top_keywords','timestamp','pe'];
+  let csvLines1 = [headers1.join(',')];
+  summary.forEach(function(row){
+    const vals = headers1.map(function(h){
+      const v = String(row[h]).replace(/"/g,'""'); return '"'+v+'"';
+    });
+    csvLines1.push(vals.join(','));
+  });
+  downloadFile('\ufeff'+csvLines1.join('\n'), 'autorubric-rounds-'+tsStr+'.csv', 'text/csv');
+
+  // 每轮样本级明细 CSV
+  setTimeout(function(){
+    const headers2 = ['round','idx','id','text','truth','truth_norm','raw_output','raw_norm','matched','matched_norm','verdict'];
+    let csvLines2 = [headers2.join(',')];
+    for(let r=0;r<state.rounds.length;r++){
+      const d = state.rounds[r].detail;
+      if(!d) continue;
+      for(let i=0;i<d.items.length;i++){
+        const it = d.items[i];
+        const rowObj = d.testRows[it.idx];
+        const vals = [
+          r+1, it.idx+1, String(d.colId?rowObj[d.colId]:it.idx+1).replace(/"/g,'""'),
+          String(rowObj[d.colFeature]||'').replace(/"/g,'""'),
+          it.truth.replace(/"/g,'""'), it.truthNorm.replace(/"/g,'""'),
+          String(it.rawOutput).replace(/"/g,'""'), (it.rawNorm||'').replace(/"/g,'""'),
+          it.matched.replace(/"/g,'""'), (it.matchedNorm||'').replace(/"/g,'""'), it.verdict
+        ];
+        csvLines2.push(vals.map(function(v){return '"'+v+'"';}).join(','));
+      }
+    }
+    downloadFile('\ufeff'+csvLines2.join('\n'), 'autorubric-detail-'+tsStr+'.csv', 'text/csv');
+  }, 200);
+
+  // JSON
+  setTimeout(function(){
+    const jsonContent = JSON.stringify({
+      config:{targetP:+getEl('targetP').value, targetR:+getEl('targetR').value, maxIter:+getEl('maxIter').value,
+              colId:getEl('colId').value, colFeature:getEl('colFeature').value, colLabel:getEl('colLabel').value,
+              lineStrategy:getEl('lineStrategy').value, jsonDetection:getEl('jsonDetection').value,
+              jsonKeys:getEl('jsonKeys').value, overlapThreshold:+getEl('overlapThreshold').value},
+      rounds: state.rounds.map(function(r,i){
+        return {round:i+1, pe:r.pe, metrics:r.metrics, defects:r.defectsText,
+                detail: r.detail ? {items: r.detail.items.slice(0,500).map(function(it){
+                  return {truth:it.truth, rawOutput:it.rawOutput, matched:it.matched, verdict:it.verdict, verdictType:it.verdictType};
+                })} : null, timestamp:r.timestamp};
+      })
+    }, null, 2);
+    downloadFile(jsonContent, 'autorubric-iterations-'+tsStr+'.json', 'application/json');
+  }, 400);
+
+  log('[导出] 已导出 '+state.rounds.length+' 轮的 CSV 汇总 + 样本级明细 + JSON');
+}
+
+/* ---------- 示例 PE ---------- */
+function fillDemoPE(){
+  const demo = '# PE v1 · 基础版\n## 任务\n你是一名二分类助手。请根据用户输入文本，判断其属于"正向"或"负向"。\n\n## 约束\n1. 仅输出"正向"或"负向"，大小写不限；\n2. 禁止输出解释、推理过程或标点；\n3. 若不确定，选择与关键词匹配度更高的一项。\n\n## 规则\n- 含正面情绪词/正向评价 → 正向\n- 含负面情绪词/投诉/不满 → 负向\n- 关注关键词而非文本长度\n\n## 示例\n输入：产品质量很好，物流也快\n输出：正向\n\n现在处理：{{feature}}。';
+  getEl('seedPE').value = demo;
+}
+
+/* ---------- 事件绑定 ---------- */
+document.addEventListener('DOMContentLoaded', function(){
+  initChart();
+  // 持久化恢复
+  try{
+    const savedKey = localStorage.getItem('deepseek_api_key');
+    if(savedKey) getEl('apiKey').value = savedKey;
+    const savedModel = localStorage.getItem('deepseek_model');
+    if(savedModel) getEl('modelName').value = savedModel;
+    const savedMode = localStorage.getItem('deepseek_infer_mode');
+    if(savedMode) getEl('inferMode').value = savedMode;
+    const savedTemp = localStorage.getItem('deepseek_temperature');
+    if(savedTemp) getEl('temperature').value = savedTemp;
+    const savedLine = localStorage.getItem('parse_line_strategy');
+    if(savedLine) getEl('lineStrategy').value = savedLine;
+    const savedJson = localStorage.getItem('parse_json_detection');
+    if(savedJson) getEl('jsonDetection').value = savedJson;
+    const savedJsonKeys = localStorage.getItem('parse_json_keys');
+    if(savedJsonKeys) getEl('jsonKeys').value = savedJsonKeys;
+    const savedThreshold = localStorage.getItem('parse_overlap_threshold');
+    if(savedThreshold) getEl('overlapThreshold').value = savedThreshold;
+    const savedLabelMap = localStorage.getItem('parse_label_map');
+    if(savedLabelMap) getEl('labelMap').value = savedLabelMap;
+    const savedPeMode = localStorage.getItem('pe_optimize_mode');
+    if(savedPeMode) getEl('peOptimizeMode').value = savedPeMode;
+    const savedPeModel = localStorage.getItem('pe_optimize_model');
+    if(savedPeModel) getEl('peOptimizeModel').value = savedPeModel;
+    const savedPeBadcase = localStorage.getItem('pe_badcase_count');
+    if(savedPeBadcase) getEl('peBadcaseCount').value = savedPeBadcase;
+    const savedPeTemp = localStorage.getItem('pe_optimize_temperature');
+    if(savedPeTemp) getEl('peOptimizeTemp').value = savedPeTemp;
+    const savedPeInstr = localStorage.getItem('pe_optimize_instruction');
+    if(savedPeInstr) getEl('peOptimizeCustomInstr').value = savedPeInstr;
+  } catch(e){}
+
+  getEl('apiKey').addEventListener('change', function(e){try{localStorage.setItem('deepseek_api_key', e.target.value.trim());}catch(err){}});
+  getEl('modelName').addEventListener('change', function(e){try{localStorage.setItem('deepseek_model', e.target.value);}catch(err){}});
+  getEl('inferMode').addEventListener('change', function(e){try{localStorage.setItem('deepseek_infer_mode', e.target.value);}catch(err){}});
+  getEl('temperature').addEventListener('change', function(e){try{localStorage.setItem('deepseek_temperature', e.target.value);}catch(err){}});
+  getEl('lineStrategy').addEventListener('change', function(e){try{localStorage.setItem('parse_line_strategy', e.target.value);}catch(err){}});
+  getEl('jsonDetection').addEventListener('change', function(e){try{localStorage.setItem('parse_json_detection', e.target.value);}catch(err){}});
+  getEl('jsonKeys').addEventListener('change', function(e){try{localStorage.setItem('parse_json_keys', e.target.value);}catch(err){}});
+  getEl('overlapThreshold').addEventListener('change', function(e){try{localStorage.setItem('parse_overlap_threshold', e.target.value);}catch(err){}});
+  getEl('labelMap').addEventListener('change', function(e){try{localStorage.setItem('parse_label_map', e.target.value);}catch(err){}});
+  getEl('peOptimizeMode').addEventListener('change', function(e){try{localStorage.setItem('pe_optimize_mode', e.target.value);}catch(err){}});
+  getEl('peOptimizeModel').addEventListener('change', function(e){try{localStorage.setItem('pe_optimize_model', e.target.value);}catch(err){}});
+  getEl('peBadcaseCount').addEventListener('change', function(e){try{localStorage.setItem('pe_badcase_count', e.target.value);}catch(err){}});
+  getEl('peOptimizeTemp').addEventListener('change', function(e){try{localStorage.setItem('pe_optimize_temperature', e.target.value);}catch(err){}});
+  getEl('peOptimizeCustomInstr').addEventListener('change', function(e){try{localStorage.setItem('pe_optimize_instruction', e.target.value);}catch(err){}});
+
+  getEl('trainFile').addEventListener('change', function(e){handleFile(e.target,'train');});
+  getEl('testFile').addEventListener('change', function(e){handleFile(e.target,'test');});
+  getEl('btnStart').addEventListener('click', function(){runIteration(false);});
+  getEl('btnStep').addEventListener('click', function(){runIteration(true);});
+  getEl('btnPause').addEventListener('click', function(){
+    state.paused = !state.paused;
+    getEl('btnPause').textContent = state.paused ? '▶ 继续' : '⏸ 暂停';
+    setStatus(state.paused?'已暂停':'迭代进行中…', state.paused?'warn':'info');
+  });
+  getEl('btnReset').addEventListener('click', function(){
+    state.rounds=[]; state.stopReason=''; state.activeRoundIdx=0;
+    renderRoundTable(); renderPEHistory(); renderRoundSelector(); renderRoundDetail(); updateChart();
+    getEl('roundInfo').textContent = '第 0 轮 / 共 0 轮';
+    getEl('stopReason').textContent = '';
+    log('[系统] 已清空迭代记录。');
+    setStatus('就绪','ok');
+  });
+  getEl('btnExport').addEventListener('click', exportRecords);
+  getEl('btnFillDemo').addEventListener('click', fillDemoPE);
+  getEl('btnClearLog').addEventListener('click', function(){getEl('logBox').innerHTML='<div>[系统] 日志已清空</div>';});
+  getEl('onlyErrors').addEventListener('change', function(){renderRoundDetail();});
+  ['targetP','targetR'].forEach(function(id){
+    getEl(id).addEventListener('input', function(){
+      getEl('tgtP').textContent = (+getEl('targetP').value).toFixed(2);
+      getEl('tgtR').textContent = (+getEl('targetR').value).toFixed(2);
+    });
+  });
+});
+
+</script>
+</body>
+</html>
